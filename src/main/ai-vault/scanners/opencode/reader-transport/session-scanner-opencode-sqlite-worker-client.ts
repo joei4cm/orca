@@ -79,6 +79,7 @@ export class OpenCodeSqliteWorkerClient {
     issues: AiVaultScanIssue[]
     agent?: SqliteReaderAgent
     scopePaths?: readonly string[]
+    sessionIds?: readonly string[]
     signal?: AbortSignal
   }): Promise<SessionFileCandidate[]> {
     if (args.dbPaths.length === 0) {
@@ -93,7 +94,8 @@ export class OpenCodeSqliteWorkerClient {
           dbPaths: args.dbPaths,
           limit: Number.isFinite(args.limit) ? args.limit : null,
           ...(args.agent ? { agent: args.agent } : {}),
-          ...(args.scopePaths?.length ? { scopePaths: args.scopePaths } : {})
+          ...(args.scopePaths?.length ? { scopePaths: args.scopePaths } : {}),
+          ...(args.sessionIds ? { sessionIds: args.sessionIds } : {})
         }),
         LIST_TIMEOUT_MS,
         args.signal,

@@ -68,7 +68,8 @@ export async function handleOpenCodeSqliteRequest(
                 dbPaths: request.dbPaths,
                 limit: request.limit ?? Infinity,
                 issues,
-                scopePaths: request.scopePaths
+                scopePaths: request.scopePaths,
+                sessionIds: request.sessionIds
               })
             : await listOpenCodeSqliteSessions({
                 dbPaths: request.dbPaths,

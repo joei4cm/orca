@@ -91,6 +91,7 @@ export async function listOpenCode2SqliteSessions(args: {
   issues: AiVaultScanIssue[]
   /** Lists only sessions whose directory is in scope, newest `limit` of them. */
   scopePaths?: readonly string[]
+  sessionIds?: readonly string[]
 }): Promise<SessionFileCandidate[]> {
   const candidates: SessionFileCandidate[] = []
   const scoped = args.scopePaths !== undefined && args.scopePaths.length > 0
@@ -99,6 +100,19 @@ export async function listOpenCode2SqliteSessions(args: {
     try {
       db = openReadonlyDatabase(dbPath)
       if (!canReadOpenCode2Sessions(db)) {
+        continue
+      }
+      if (args.sessionIds) {
+        const statement = db.prepare(
+          `SELECT id, time_created, time_updated FROM ${OPENCODE2_SESSION_TABLE} WHERE id = ?`
+        )
+        for (const id of args.sessionIds) {
+          // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the query selects these session columns.
+          const row = statement.get(id) as SessionRow | undefined
+          if (row) {
+            candidates.push(rowToCandidate(row, dbPath))
+          }
+        }
         continue
       }
       const limited = Number.isFinite(args.limit) && !scoped

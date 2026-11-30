@@ -31,6 +31,34 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true })
 })
 
+test('hides migrated legacy JSON even when the v2 session is outside the scan limit', async () => {
+  const dbPath = join(root, 'opencode.db')
+  writeOpenCodeSqliteDatabase(dbPath, [
+    { id: 'ses_old', turns: [{ role: 'user', parts: ['old'] }] },
+    {
+      id: 'ses_new',
+      turns: [
+        { role: 'user', parts: ['one'] },
+        { role: 'user', parts: ['two'] }
+      ]
+    }
+  ])
+  copyOpenCodeSessionsToV2(dbPath, ['ses_old', 'ses_new'])
+  const storageDir = join(root, 'storage')
+  await mkdir(join(storageDir, 'session', 'project'), { recursive: true })
+  await writeFile(join(storageDir, 'session', 'project', 'ses_old.json'), '{}')
+
+  const discoveries = await Promise.all(
+    opencodeDiscoveries({ opencodeDbPaths: [dbPath], opencodeStorageDir: storageDir }, [], 1, [])
+  )
+
+  expect(
+    discoveries.flatMap((discovery) =>
+      discovery.files.map((file) => `${discovery.agent} ${file.path.slice(root.length + 1)}`)
+    )
+  ).toEqual(['opencode2 opencode.db#ses_new'])
+})
+
 // #52576: two owners of one `<db>#<id>` key make every reconcile purge and re-index it.
 test('a session copied into session_v2 is listed once, by OpenCode 2', async () => {
   const dbPath = join(root, 'opencode.db')

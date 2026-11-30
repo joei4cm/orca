@@ -22,6 +22,7 @@ export type OpenCodeSqliteListRequest = {
   agent?: SqliteReaderAgent
   /** Lists only sessions whose directory is in scope (Hermes: the newest plus those in scope); an older reader ignores it and lists unfiltered. */
   scopePaths?: readonly string[]
+  sessionIds?: readonly string[]
 }
 
 export type OpenCodeSqliteParseRequest = {

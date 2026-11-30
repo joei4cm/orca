@@ -36,6 +36,7 @@ export function opencodeDiscoveries(
         discoverOpenCodeSessions({
           storageDir,
           dbPaths: dbPaths.filter((path) => !isOpenCodeV2DatabaseName(basename(path))),
+          opencode2DbPaths: dbPaths,
           opencode2Discovery,
           limitPerAgent: limit,
           issues,

@@ -2,7 +2,10 @@ import { basename, extname, join } from 'node:path'
 import type { AiVaultScanIssue } from '../../../../../shared/ai-vault/contracts/ai-vault-types'
 import { discoverFiles } from '../../../discovery/session-scanner-discovery'
 import { splitOpenCodeSqliteCandidate } from '../../../../../shared/agent-session/lifecycle/provider-handles/opencode-sqlite-session-path'
-import { listOpenCodeSqliteSessionsViaWorker } from '../reader-transport/session-scanner-opencode-sqlite-worker-spawn'
+import {
+  listOpenCode2SqliteSessionsViaWorker,
+  listOpenCodeSqliteSessionsViaWorker
+} from '../reader-transport/session-scanner-opencode-sqlite-worker-spawn'
 import type {
   AiVaultScanOptions,
   FileWithMtime,
@@ -18,6 +21,7 @@ function sessionIdFromLegacyFilePath(filePath: string): string {
 export async function discoverOpenCodeSessions(args: {
   storageDir: string
   dbPaths: readonly string[]
+  opencode2DbPaths: readonly string[]
   /** OpenCode 2 owns these sessions, so their leftover legacy files are hidden too. */
   opencode2Discovery: Promise<SessionFileDiscovery>
   limitPerAgent: number
@@ -63,6 +67,28 @@ export async function discoverOpenCodeSessions(args: {
     const parsed = splitOpenCodeSqliteCandidate(file.path)
     if (parsed) {
       sqliteSessionIds.add(parsed.sessionId)
+    }
+  }
+  const legacyIds = [
+    ...new Set(
+      [...fileDiscovery.files, ...(fileDiscovery.scopeFiles ?? [])]
+        .map((file) => sessionIdFromLegacyFilePath(file.path))
+        .filter((id) => !sqliteSessionIds.has(id))
+    )
+  ]
+  if (legacyIds.length > 0) {
+    const owned = await listOpenCode2SqliteSessionsViaWorker({
+      dbPaths: args.opencode2DbPaths,
+      limit: args.limitPerAgent,
+      sessionIds: legacyIds,
+      issues: args.issues,
+      signal: args.signal
+    })
+    for (const candidate of owned) {
+      const parsed = splitOpenCodeSqliteCandidate(candidate.file.path)
+      if (parsed) {
+        sqliteSessionIds.add(parsed.sessionId)
+      }
     }
   }
   const withoutSqliteDuplicates = (files: readonly FileWithMtime[]): FileWithMtime[] =>
