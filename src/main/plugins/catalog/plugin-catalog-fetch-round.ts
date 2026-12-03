@@ -3,10 +3,13 @@ import { gitExecFileAsyncBuffer } from '../../git/command-runner/git-exec-file'
 import { offlineGitEnv } from '../../git/command-runner/git-environment/git-process-env'
 import {
   gitSupportsBlobFetch,
-  pluginGitUrlResolvesToHttps,
-  type PluginGitObjectFetcher
+  pluginGitUrlResolvesToHttps
 } from '../installation/plugin-git-repository'
-import { readPluginGitBatchBlobs, type PluginGitTreeEntry } from '../installation/plugin-git-tree'
+import {
+  readPluginGitBatchBlobs,
+  type PluginGitObjectFetcher,
+  type PluginGitTreeEntry
+} from '../installation/plugin-git-tree'
 import type { PluginImageCache } from '../media/plugin-image-cache'
 import { reuseCachedCatalogBlobs } from './plugin-catalog-cached-blobs'
 

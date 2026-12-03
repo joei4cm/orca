@@ -18,7 +18,8 @@ import { isSafePluginGitRef } from '../../../shared/plugins/installation/plugin-
 import { gitExecFileAsync, gitExecFileAsyncBuffer } from '../../git/command-runner/git-exec-file'
 import { readGitCommandFailureText } from '../../../shared/git/commands/git-command-failure-text'
 import { MAX_PLUGIN_TOTAL_BYTES } from '../artifacts/plugin-content-hash'
-import { materializePluginGitTree, type PluginGitBytesRunner } from './plugin-git-tree'
+import { materializePluginGitTree } from './plugin-git-tree'
+import type { PluginGitBytesRunner, PluginGitObjectFetcher } from './plugin-git-tree'
 import { PLUGIN_GIT_CLONE_TEMP_PREFIX } from './plugin-git-temp-sweep'
 
 const PLUGIN_GIT_TIMEOUT_MS = 120_000
@@ -30,10 +31,9 @@ const SHA1_COMMIT_PATTERN = /^[0-9a-f]{40}$/
 const mainProcessGitBytes: PluginGitBytesRunner = async (args, options) =>
   (
     await gitExecFileAsyncBuffer(args, {
-      cwd: options.cwd,
+      ...options,
       timeout: options.timeoutMs,
-      maxBuffer: options.maxBytes,
-      ...(options.stdin !== undefined ? { stdin: options.stdin } : {})
+      maxBuffer: options.maxBytes
     })
   ).stdout
 
@@ -147,14 +147,6 @@ export async function pluginGitUrlResolvesToHttps(url: string): Promise<boolean>
   return URL.parse(resolved)?.protocol === 'https:'
 }
 
-export type PluginGitObjectFetcher = {
-  /** Resolves to how many of `objects` were already local, so none were fetched for them. */
-  fetchObjects: (objects: readonly string[]) => Promise<number>
-  /** Fetches every blob of the commit up to `maxBytes` and returns which of `objects` are now present;
-   *  one still missing is known to be larger. */
-  fetchBlobsUpTo: (objects: readonly string[], maxBytes: number) => Promise<ReadonlySet<string>>
-}
-
 /** Thrown from a blobless read, or for a blob download the server refuses, to redo the read from a full download. */
 export class PluginGitFullDownloadRequired extends Error {
   constructor(options?: ErrorOptions) {
@@ -224,19 +216,20 @@ async function readPluginGitCommitOnce<T>(
     runBoundedDownload([...config, ...args], cwd, repository, input.maxDownloadBytes)
   // Why only refused blob downloads: a transport, auth, timeout or size failure would fail a full
   // download too, and retrying it would repeat credential prompts and timeouts.
-  const downloadBlobs = (args: string[]): Promise<void> =>
-    download(args).catch((error: unknown) => {
+  const downloadBlobs = (args: string[], cwd = repository): Promise<void> =>
+    download(args, cwd).catch((error: unknown) => {
       throw isBlobFetchRefusal(error) ? new PluginGitFullDownloadRequired({ cause: error }) : error
     })
   try {
-    await mkdir(hooks)
-    await mkdir(repository)
+    await Promise.all([mkdir(hooks), mkdir(repository)])
     if (fetchesRevision) {
       await runPluginGit([...config, 'init', '--quiet', '--template=', repository], temporaryRoot)
       await runPluginGit([...config, 'remote', 'add', 'origin', input.url], repository)
-      await download(pluginGitFetchRevisionArgs(ref, blobless))
+      // Why the refusal check: a server that refuses the filter sends no blobs, so the read falls
+      // back to a full download instead of failing on the repository it cannot filter.
+      await (blobless ? downloadBlobs : download)(pluginGitFetchRevisionArgs(ref, blobless))
     } else {
-      await download(
+      await (blobless ? downloadBlobs : download)(
         pluginGitCloneArgs(input.url, ref, repository, blobless),
         input.workingDirectory
       )
@@ -320,7 +313,8 @@ function createBlobFetcher(
   }
 }
 
-/** Writes one ref's exact files into an empty destination and returns its commit. */
+/** Writes one ref's exact files into an empty destination and returns its commit.
+ *  A nested source fetches only its own blobs, so the repository's other files never land here. */
 export async function checkoutPluginGitSource(input: {
   url: string
   ref: string
@@ -335,14 +329,21 @@ export async function checkoutPluginGitSource(input: {
     throw new Error('plugin Git destination must be empty')
   }
   const { commit } = await readPluginGitCommit(
-    { ...input, maxDownloadBytes: input.maxDownloadBytes ?? PLUGIN_GIT_DOWNLOAD_MAX_BYTES },
-    (repository, resolved) =>
+    {
+      ...input,
+      maxDownloadBytes: input.maxDownloadBytes ?? PLUGIN_GIT_DOWNLOAD_MAX_BYTES,
+      // Why only a nested source over HTTPS: the repository's other files never have to arrive,
+      // while SSH keeps one download, because each blob round would open its own connection.
+      blobless: input.path !== undefined && (await pluginGitUrlResolvesToHttps(input.url))
+    },
+    (repository, resolved, blobFetcher) =>
       materializePluginGitTree({
         repository,
         commit: resolved,
         destination: input.destination,
+        git: mainProcessGitBytes,
         ...(input.path ? { path: input.path } : {}),
-        git: mainProcessGitBytes
+        ...(blobFetcher ? { blobFetcher } : {})
       })
   )
   return commit

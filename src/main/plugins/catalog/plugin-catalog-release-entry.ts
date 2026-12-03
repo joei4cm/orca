@@ -60,7 +60,12 @@ const runGitBytes: PluginGitBytesRunner = async (args, options) => {
     cwd: options.cwd,
     // Why: `status` would otherwise take the index lock the author's own Git may hold, and the
     // not-a-repository check reads Git's English message.
-    env: { ...process.env, ...UNTRANSLATED_GIT_OUTPUT_ENV, GIT_OPTIONAL_LOCKS: '0' },
+    env: {
+      ...process.env,
+      ...UNTRANSLATED_GIT_OUTPUT_ENV,
+      GIT_OPTIONAL_LOCKS: '0',
+      ...options.env
+    },
     timeoutMs: options.timeoutMs,
     maxOutputBytes: options.maxBytes,
     killOnOutputLimit: true,
