@@ -37,6 +37,10 @@ export type ResolvedTerminalFileLink = Pick<ParsedTerminalFileLink, 'line' | 'co
 const LOCAL_PATH_REGEX =
   /(?:~[\\/]|[\\/]|\.{1,2}[\\/]|[A-Za-z]:[\\/]|[\p{L}\p{N}\p{M}._-]+[\\/])[\p{L}\p{N}\p{M}._~\-/%+@\\()[\]\u30FB\uFF65\u301C\uFF5E]*(?::\d+)?(?::\d+)?/gu
 
+// Windows hosts also accept `/X:/…` (POSIX-rooted drive path) as a single token.
+const LOCAL_PATH_REGEX_WINDOWS =
+  /(?:~[\\/]|\/[A-Za-z]:[\\/]|[\\/]|\.{1,2}[\\/]|[A-Za-z]:[\\/]|[\p{L}\p{N}\p{M}._-]+[\\/])[\p{L}\p{N}\p{M}._~\-/%+@\\()[\]\u30FB\uFF65\u301C\uFF5E]*(?::\d+)?(?::\d+)?/gu
+
 const URI_PREFIX_CHAR_PATTERN = /^[A-Za-z0-9+./:-]$/
 
 function getImmediateUriPrefix(lineText: string, endIndex: number): string {
@@ -58,7 +62,10 @@ function isInsideUriScheme(lineText: string, range: DetectedTerminalFileLinkRang
 }
 
 /** Separator paths plus their spaced extensions, ported from VS Code TerminalLocalLinkDetector. */
-function detectLocalPathLinks(lineText: string): {
+function detectLocalPathLinks(
+  lineText: string,
+  windowsPathsFirst: boolean
+): {
   paths: ParsedTerminalFileLink[]
   spacedPaths: ParsedTerminalFileLink[]
 } {
@@ -67,8 +74,9 @@ function detectLocalPathLinks(lineText: string): {
   if (!hasPathSeparator(lineText)) {
     return { paths, spacedPaths }
   }
+  const regex = windowsPathsFirst ? LOCAL_PATH_REGEX_WINDOWS : LOCAL_PATH_REGEX
   let grownWordEndIndex = 0
-  for (const match of lineText.matchAll(LOCAL_PATH_REGEX)) {
+  for (const match of lineText.matchAll(regex)) {
     const rawStart = match.index ?? 0
     const literalRange = trimTerminalPathBoundaryPunctuation(match[0], rawStart)
     const parenthesizedRange = readParenthesizedTerminalPathRange(match[0], rawStart)
@@ -120,10 +128,13 @@ export type TerminalFileLinkReadings = {
   guesses: ParsedTerminalFileLink[]
 }
 
-export function extractTerminalFileLinkReadings(lineText: string): TerminalFileLinkReadings {
+export function extractTerminalFileLinkReadings(
+  lineText: string,
+  windowsPathsFirst = false
+): TerminalFileLinkReadings {
   const markdown = detectTerminalMarkdownFileLinks(lineText)
   const uriLinks = detectTerminalFileUriLinks(markdown.remainingText)
-  const { paths, spacedPaths } = detectLocalPathLinks(markdown.remainingText)
+  const { paths, spacedPaths } = detectLocalPathLinks(markdown.remainingText, windowsPathsFirst)
   const claimingLinks = [...markdown.links, ...uriLinks, ...paths]
   const claimed = mergeTerminalFileLinkRanges(
     claimingLinks.map(({ startIndex, endIndex }): [number, number] => [startIndex, endIndex])
@@ -135,8 +146,11 @@ export function extractTerminalFileLinkReadings(lineText: string): TerminalFileL
   }
 }
 
-export function extractTerminalFileLinks(lineText: string): ParsedTerminalFileLink[] {
-  return extractTerminalFileLinkReadings(lineText).links
+export function extractTerminalFileLinks(
+  lineText: string,
+  windowsPathsFirst = false
+): ParsedTerminalFileLink[] {
+  return extractTerminalFileLinkReadings(lineText, windowsPathsFirst).links
 }
 
 function byStart(a: ParsedTerminalFileLink, b: ParsedTerminalFileLink): number {

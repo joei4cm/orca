@@ -9,6 +9,7 @@ import { openDetectedFilePath } from './terminal-file-open-routing'
 import { getTerminalFileContext } from '../../host-files/terminal-file-path-mapping'
 import type { TerminalFileContext } from '../../host-files/terminal-file-path-mapping'
 import { beginLinkOpenRequest as reserveDetectedFilePathOpenTurn } from '@/lib/links/link-open-request'
+import { isWindowsAbsolutePathLike } from '../../../../../../../shared/file-access/cross-platform-path'
 import {
   fileLinkTargetExists,
   mayCheckFileLinkTargetUnprompted,
@@ -60,7 +61,15 @@ export function openFilePathLinkAtBufferPosition(
     homePath: deps.terminalHomePath,
     homeOnHost: true
   }
-  const readings = findTerminalFileLinksAtBufferPosition(buffer, position, terminalColumns)
+  // Why: Windows hosts also accept `/X:/…` (POSIX-rooted drive path) as a single token.
+  const windowsPathsFirst =
+    isWindowsAbsolutePathLike(deps.worktreePath) || isWindowsAbsolutePathLike(deps.startupCwd)
+  const readings = findTerminalFileLinksAtBufferPosition(
+    buffer,
+    position,
+    terminalColumns,
+    windowsPathsFirst
+  )
   // Why: a URL's own fragments parse as paths, but a ',' or ';' path glued on (CSV) stays a file, as before.
   if (
     !readings.links.some((link) => /[,;]/.test(link.logicalLine.text[link.startIndex - 1] ?? '')) &&

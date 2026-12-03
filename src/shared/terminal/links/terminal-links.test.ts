@@ -123,6 +123,19 @@ describe('terminal path helpers', () => {
       expect(extractTerminalFileLinks('C:\\')).toEqual([])
     })
 
+    it('treats /X:/… as a single Windows drive path when windowsPathsFirst is true', () => {
+      const posix = extractTerminalFileLinks('open /E:/Users/dev/project/build/index.html')
+      expect(posix.map((link) => link.pathText)).toEqual([
+        '/E',
+        '/Users/dev/project/build/index.html'
+      ])
+
+      const windows = extractTerminalFileLinks('open /E:/Users/dev/project/build/index.html', true)
+      expect(windows.map((link) => link.pathText)).toEqual([
+        '/E:/Users/dev/project/build/index.html'
+      ])
+    })
+
     // A spaced guess must never hide the plain path; the host keeps whichever exists.
 
     it('detects framework route paths with bracket and paren segments', () => {

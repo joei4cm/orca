@@ -25,6 +25,7 @@ import { getTerminalBufferPositionForMouseEvent } from '../../input/pointer/term
 import type { TerminalLinkActionContext } from '../terminal-link-action-request'
 import { handleTerminalFileLink } from './terminal-file-link-actions'
 import { showFileLinkOpenFailureToast } from '@/lib/files/open/file-link-open-failure-toast'
+import { isWindowsAbsolutePathLike } from '../../../../../../../shared/file-access/cross-platform-path'
 
 export type LinkHandlerDeps = {
   worktreeId: string
@@ -74,6 +75,9 @@ export function createFilePathLinkProvider(
   openLinkHint: string
 ): ILinkProvider {
   const { startupCwd, managerRef, pathExistsCache, worktreeId, worktreePath } = deps
+  // Why: Windows hosts also accept `/X:/…` (POSIX-rooted drive path) as a single token.
+  const windowsPathsFirst =
+    isWindowsAbsolutePathLike(worktreePath) || isWindowsAbsolutePathLike(startupCwd)
   return {
     provideLinks: (bufferLineNumber, callback) => {
       const pane = managerRef.current?.getPanes().find((candidate) => candidate.id === paneId)
@@ -88,7 +92,10 @@ export function createFilePathLinkProvider(
         buffer,
         bufferLineNumber
       ).flatMap((logicalLine) => {
-        const { links, guesses } = extractTerminalFileLinkReadings(logicalLine.text)
+        const { links, guesses } = extractTerminalFileLinkReadings(
+          logicalLine.text,
+          windowsPathsFirst
+        )
         // Why guesses too: every reading below is shown only once the host finds its file.
         return [...links, ...guesses].flatMap((parsed) => {
           const range = rangeForParsedFileLink(logicalLine, parsed.startIndex, parsed.endIndex)
