@@ -21,18 +21,14 @@ import type { TurnEndedVerdict } from '../native-chat/agent-session-wire/structu
 import type { BotChatJournal } from './bot-turn-rows'
 import type { BotRecentChatsSection } from './bot-recent-chats'
 import { botSessionAgent } from './bot-preamble'
-import { botFirstRun } from './bot-first-run'
+import { createWiredBotFirstRunGate } from './bot-first-run'
 import { botOwnSkillFolders, linkBotOwnSkills } from './bot-own-skills'
 import { botSessionInstructions } from './bot-session-instructions'
 import { createBotSessionMentions } from './bot-session-mentions'
 import type { BotController } from './bot-controller'
 import type { BotWorkRecord } from './bot-work-record'
-import {
-  botLinkedSkillsFolder,
-  linkedSkillListing,
-  linkedSkillProjects
-} from './bot-skill-projects'
-import { linkedSkillsSection, NO_LINKED_SKILLS } from '../native-chat/native-chat-skill-roots'
+import { botLinkedSkillsFolder, linkedSkillProjects } from './bot-skill-projects'
+import { NO_LINKED_SKILLS } from '../native-chat/native-chat-skill-roots'
 import type { Repo } from '../../shared/repository/repo-types'
 import type { AgentSessionRecord } from '../../shared/agent-session/lifecycle/agent-session-record'
 import {
@@ -45,6 +41,7 @@ import {
   appendBotBoundProjectInstructions,
   getBotMcpWorkspaceKey
 } from './bot-project-session-context'
+import { buildLinkedSkillsWiring } from './bot-session-linked-skills-wiring'
 
 /** The agents that reload a watched skills folder mid-chat (checked on Claude 2.1.319, Codex 0.163). */
 const LIVE_SKILLS_PROVIDERS = new Set(['claude', 'codex'])
@@ -103,6 +100,11 @@ export function botStructuredSessionWiring(deps: {
 > {
   const lookup = createBotLookupIndex(() => deps.store().getBots?.() ?? [])
   const botById = (botId: string): Bot | undefined => lookup.byId(botId)
+  /** Only a new bot's Chat runs first run; its automations and threads run in the same home without. */
+  const inFirstRun = (botId: string, sessionId: string): boolean => {
+    const bot = botById(botId)
+    return bot?.firstRun === true && bot.chatSessionId === sessionId
+  }
   /** The projects & disabled skills each session's launch scanned, so a later change is detected. */
   const launchScans = new Map<
     string,
@@ -118,43 +120,19 @@ export function botStructuredSessionWiring(deps: {
   }
   /** Chats whose agent loaded the bot's folder and rereads it: a change needs only the names. */
   const liveSkills = new Set<string>()
+  /** Keep the owner's first-turn completion durable across restarts. */
+  const firstRunGate = createWiredBotFirstRunGate({
+    botById,
+    inFirstRun,
+    endFirstRun: (botId) => deps.bots.endFirstRun(botId)
+  })
   const turnContext = createBotTurnContext(
     localBotHomeFilesystem,
-    botFirstRun(botById, (botId) => deps.bots.endFirstRun(botId)),
+    firstRunGate,
     deps.chats,
     (sessionId, message) => deps.work.turnNote(sessionId, message),
     deps.bots.memory,
-    {
-      projects: (botId) => {
-        const bot = botById(botId)
-        const ids = bot ? mergeBotEffectiveSkillRepoIds(bot, deps.store()) : []
-        return ids.length > 0 ? ids : null
-      },
-      launchScanned: (sessionId) => launchScans.get(sessionId)?.ids ?? null,
-      disabledSkills: (id) => {
-        const bot = botById(id)
-        return bot ? getBotProjectDisabledSkills(bot, deps.store()) : undefined
-      },
-      launchDisabledSkills: (sessionId) => launchScans.get(sessionId)?.disabled,
-      listed: async (botId, projects, sessionId) => {
-        const store = deps.store()
-        const repos = store.getRepos()
-        const bot = botById(botId)
-        const disabled = bot ? getBotProjectDisabledSkills(bot, store) : undefined
-        if (!liveSkills.has(sessionId)) {
-          const linked = await linkedSkillListing(projects, repos, disabled)
-          return linkedSkillsSection(linked, linked)
-        }
-        // The running agent rereads the folder, so it is brought up to date before the names go.
-        const linked = await linkedSkillProjects(
-          { skillProjects: [...projects] },
-          repos,
-          botLinkedSkillsFolder(botId),
-          disabled
-        )
-        return linkedSkillsSection(linked.projects, [], true)
-      }
-    },
+    buildLinkedSkillsWiring(deps, botById, launchScans, liveSkills),
     deps.recentChats,
     deps.unansweredQuestionNote,
     (botId) => botById(botId)?.name ?? null

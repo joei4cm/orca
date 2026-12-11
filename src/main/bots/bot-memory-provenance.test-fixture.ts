@@ -65,6 +65,7 @@ export function bot(memory: string, turnEndWaitMs?: number) {
     },
     listNames: async (folder: string) =>
       [...files.keys()].filter((path) => dirname(path) === folder).map((path) => basename(path)),
+    fileMissing: async (path: string) => !files.has(path),
     replaceText: async (path: string, expected: string, text: string) => {
       beforeReplace()
       if (failing > 0) {

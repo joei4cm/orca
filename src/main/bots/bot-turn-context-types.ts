@@ -32,6 +32,9 @@ export type BotFirstRun = {
     turnId: string,
     readItems: (since: number | null) => Promise<TurnEndedRows>
   ) => Promise<void> | null
+  /** Loads a first-run end a restart forgot, from the bot home's note, ahead of the turn's rules;
+   *  present only where a host keeps notes. */
+  recall?: (botId: string, sessionId: string) => Promise<void>
 }
 
 export type Held = string | null | undefined

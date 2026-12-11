@@ -11,6 +11,7 @@ import {
   botTurnFingerprint as fingerprint
 } from './bot-turn-memory-update'
 import type { BotTurnGiven as Given } from './bot-turn-given'
+import type { BotFirstRun } from './bot-turn-context-types'
 import { writesHomeFile } from './bot-turn-source'
 import { besideTurn, type BotChatJournal, turnOpenedAt, turnRows } from './bot-turn-rows'
 import type { BotHomeFilesystem } from './bot-home'
@@ -21,6 +22,8 @@ import { writeBotTurnMemoryReceipt } from './bot-turn-memory-receipt'
 export type BotTurnEndMemory = {
   fs: Pick<BotHomeFilesystem, 'readText' | 'replaceText' | 'writeText'> &
     Partial<Pick<BotHomeFilesystem, 'listNames' | 'statFile' | 'makeDirectory'>>
+  /** The chat's first run, for marking a SOUL.md its own turn wrote. */
+  firstRun: Pick<BotFirstRun, 'rules'>
   chats: BotChatJournal
   record: Pick<
     BotMemoryRecord,
@@ -40,7 +43,7 @@ export type BotTurnEndMemory = {
 // the turn's edit rows.
 /** The turn end's work, for the chat's next read to wait on; null when the session isn't a bot's. */
 export function endBotTurnMemory(
-  { fs, chats, record, given, update, readTopics }: BotTurnEndMemory,
+  { fs, firstRun, chats, record, given, update, readTopics }: BotTurnEndMemory,
   sessionId: string,
   turnId: string,
   readItems: (since: number | null) => Promise<TurnEndedRows>,
@@ -69,9 +72,17 @@ export function endBotTurnMemory(
             .filter(([id, other]) => id !== sessionId && other.botId === entry.botId)
             .map(([id, other]) => ({ sessionId: id, scannedThrough: other.scannedThrough }))
         )
-        const edited = turnRows(journal, turnId, turn).some(
-          ({ body }) => body.kind === 'tool-call' || body.kind === 'diff'
-        )
+        const rows = turnRows(journal, turnId, turn)
+        // A first-run turn that wrote SOUL.md itself marks that copy as the agent's own, so a
+        // later file it does not recognize (set up outside the chat) ends the first run.
+        if (
+          soul !== null &&
+          firstRun.rules(entry.botId, sessionId) !== null &&
+          rows.some(({ body }) => writesHomeFile(body, 'SOUL.md'))
+        ) {
+          update(sessionId, { ownSoul: fingerprint(soul) })
+        }
+        const edited = rows.some(({ body }) => body.kind === 'tool-call' || body.kind === 'diff')
         const topics = edited ? await readTopics(entry.folder) : new Map()
         // memory/ by the MEMORY.md rule, with no record: the turn's own when it ran alone, from
         // the files the agent had at its start.

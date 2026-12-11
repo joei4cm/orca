@@ -63,12 +63,14 @@ async function rulesAfterReplyBy(
   }
   const context = createBotTurnContext(
     localBotHomeFilesystem,
-    botFirstRun(
-      () => bot,
-      async () => {
+    botFirstRun({
+      botById: () => bot,
+      rules: BOT_FIRST_RUN_RULES,
+      inFirstRun: (_botId, sessionId) => bot.firstRun === true && bot.chatSessionId === sessionId,
+      endFirstRun: async () => {
         bot = { ...bot, firstRun: undefined }
       }
-    )
+    })
   )
   context.launched(
     CHAT,
